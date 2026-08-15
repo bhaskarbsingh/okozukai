@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="お小遣い帳">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d0d18">
+<title>お小遣いトラッカー</title>
+
+<!-- Inline manifest via JS blob -->
+<script>
+if ('serviceWorker' in navigator) {
+  // Register a minimal service worker for offline support
+  const swCode = `
+self.addEventListener('install', e => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => new Response('offline'))));
+`;
+  const blob = new Blob([swCode], {type: 'application/javascript'});
+  navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
+}
+
+// Inject web manifest
+const manifest = {
+  name: 'お小遣いトラッカー',
+  short_name: 'お小遣い帳',
+  description: '学習塾おこづかい管理アプリ',
+  start_url: window.location.href,
+  display: 'standalone',
+  background_color: '#0d0d18',
+  theme_color: '#0d0d18',
+  orientation: 'portrait',
+  icons: [
+    { src: buildIcon(192), sizes: '192x192', type: 'image/png' },
+    { src: buildIcon(512), sizes: '512x512', type: 'image/png' }
+  ]
+};
+function buildIcon(size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0,0,size,size);
+  g.addColorStop(0,'#1a1060'); g.addColorStop(1,'#4f46e5');
+  ctx.fillStyle = g;
+  ctx.roundRect(0,0,size,size,size*0.2);
+  ctx.fill();
+  ctx.fillStyle='white';
+  ctx.font=`bold ${size*0.45}px serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('¥', size/2, size/2);
+  return c.toDataURL('image/png');
+}
+const mBlob = new Blob([JSON.stringify(manifest)], {type:'application/json'});
+const mLink = document.createElement('link');
+mLink.rel = 'manifest'; mLink.href = URL.createObjectURL(mBlob);
+document.head.appendChild(mLink);
+
+// Apple touch icon
+window.addEventListener('DOMContentLoaded', () => {
+  const icon = buildIcon(180);
+  const aLink = document.createElement('link');
+  aLink.rel = 'apple-touch-icon'; aLink.href = icon;
+  document.head.appendChild(aLink);
+});
+</script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+:root{
+  --bg:#0d0d18;
+  --surface:#16162a;
+  --surface2:#1e1e35;
+  --border:#2a2a48;
+  --accent:#6366f1;
+  --accent-light:#818cf8;
+  --gold:#f59e0b;
+  --gold-light:#fcd34d;
+  --green:#10b981;
+  --green-light:#34d399;
+  --red:#ef4444;
+  --blue:#60a5fa;
+  --text:#eeeef8;
+  --muted:#6b6b99;
+  --r:20px;
+  --r-sm:14px;
+}
+html,body{height:100%;overflow:hidden;}
+body{
+  font-family:-apple-system,'Hiragino Sans',sans-serif;
+  background:var(--bg);color:var(--text);
+  max-width:430px;margin:0 auto;
+  display:flex;flex-direction:column;
+  height:100%;height:100dvh;
+}
+
+/* ── INSTALL BANNER ── */
+#installBanner{
+  display:none;
+  background:linear-gradient(90deg,#1a1060,#312e81);
+  border-bottom:1px solid rgba(99,102,241,.4);
+  padding:10px 16px;
+  align-items:center;gap:10px;
+  font-size:13px;
+  flex-shrink:0;
+}
+#installBanner.show{display:flex;}
+#installBanner .ib-icon{font-size:20px;}
+#installBanner .ib-text{flex:1;line-height:1.4;}
+#installBanner .ib-text strong{display:block;font-size:14px;}
+#installBanner .ib-text span{color:rgba(255,255,255,.6);font-size:12px;}
+#installBanner .ib-close{
+  background:rgba(255,255,255,.15);border:none;color:white;
+  border-radius:20px;padding:4px 10px;font-size:12px;cursor:pointer;
+}
+
+/* ── NAV ── */
+.nav{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px 10px;
+  padding-top:calc(env(safe-area-inset-top,0px) + 12px);
+  background:rgba(13,13,24,.92);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.nav-title{font-size:17px;font-weight:800;letter-spacing:-.3px;}
+.nav-controls{display:flex;align-items:center;gap:6px;}
+.nav-controls span{font-size:13px;font-weight:600;min-width:72px;text-align:center;color:var(--muted);}
+.nav-btn{
+  background:var(--surface2);border:1px solid var(--border);
+  color:var(--text);width:30px;height:30px;border-radius:9px;
+  font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+}
+
+/* ── SCROLL AREA ── */
+.scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 0;}
+
+/* ── HERO ── */
+.hero{
+  background:linear-gradient(135deg,#1e1260 0%,#130d40 60%,#0d0d18 100%);
+  border:1px solid rgba(99,102,241,.35);
+  border-radius:var(--r);padding:20px;margin-bottom:14px;position:relative;overflow:hidden;
+}
+.hero::after{
+  content:'';position:absolute;top:-50px;right:-50px;
+  width:180px;height:180px;
+  background:radial-gradient(circle,rgba(99,102,241,.18) 0%,transparent 70%);
+  pointer-events:none;
+}
+.hero-label{font-size:11px;font-weight:700;color:var(--accent-light);
+  text-transform:uppercase;letter-spacing:.8px;margin-bottom:6px;}
+.hero-row{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:14px;}
+.hero-amount{font-size:48px;font-weight:900;letter-spacing:-2px;line-height:1;}
+.hero-amount .prefix{font-size:22px;font-weight:600;opacity:.6;margin-right:2px;}
+.hero-amount.neg{color:var(--red);}
+.hero-payout{text-align:right;}
+.hero-payout-label{font-size:10px;color:var(--muted);margin-bottom:2px;}
+.hero-payout-date{font-size:13px;font-weight:700;color:var(--gold-light);}
+.breakdown{display:grid;grid-template-columns:1fr 1px 1fr 1px 1fr;gap:0;}
+.bd-divider{background:var(--border);}
+.bd-item{text-align:center;padding:0 4px;}
+.bd-val{font-size:18px;font-weight:800;}
+.bd-val.g{color:var(--green);}
+.bd-val.r{color:var(--red);}
+.bd-val.gold{color:var(--gold);}
+.bd-lbl{font-size:10px;color:var(--muted);margin-top:2px;}
+.cap-tag{
+  margin-top:12px;
+  background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);
+  border-radius:10px;padding:7px 11px;font-size:11px;color:var(--gold-light);
+  display:none;align-items:center;gap:6px;
+}
+.cap-tag.show{display:flex;}
+
+/* ── STATS ROW ── */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;}
+.stat{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-sm);padding:12px 6px;text-align:center;
+}
+.stat-n{font-size:22px;font-weight:900;line-height:1;}
+.stat-n.g{color:var(--green);}
+.stat-n.r{color:var(--red);}
+.stat-n.b{color:var(--blue);}
+.stat-n.gold{color:var(--gold);}
+.stat-l{font-size:10px;color:var(--muted);margin-top:3px;font-weight:500;}
+
+/* ── SECTION LABEL ── */
+.sec-label{
+  font-size:12px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.6px;margin:16px 0 8px;
+}
+
+/* ── CALENDAR ── */
+.cal-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r);padding:14px;margin-bottom:14px;
+}
+.cal-dow{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-bottom:4px;}
+.cal-dow-cell{text-align:center;font-size:10px;font-weight:700;color:var(--muted);padding:2px 0;}
+.cal-dow-cell.sun{color:#f87171;}
+.cal-dow-cell.sat{color:var(--blue);}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;}
+.cal-cell{
+  aspect-ratio:1;border-radius:10px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  font-size:12px;font-weight:600;cursor:pointer;
+  border:1.5px solid transparent;
+  position:relative;transition:transform .12s,background .12s;
+  gap:1px;
+}
+.cal-cell:active{transform:scale(.88);}
+.cal-cell.empty,.cal-cell.no-school{color:var(--border);cursor:default;pointer-events:none;}
+.cal-cell.no-school{color:var(--muted);opacity:.35;}
+.cal-cell.school{background:rgba(99,102,241,.1);border-color:rgba(99,102,241,.22);}
+.cal-cell.present{background:rgba(16,185,129,.15);border-color:rgba(16,185,129,.4);}
+.cal-cell.absent{background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.4);color:var(--red);}
+.cal-cell.sick{background:rgba(96,165,250,.15);border-color:rgba(96,165,250,.4);color:var(--blue);}
+.cal-cell.future{opacity:.3;cursor:default;pointer-events:none;}
+.cal-cell.today{box-shadow:0 0 0 2px var(--accent);}
+.cal-cell.school.sun{color:#f87171;}
+.cal-cell.school.sat{color:var(--blue);}
+.note-dot{width:4px;height:4px;border-radius:50%;background:var(--gold);flex-shrink:0;}
+.legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;font-size:11px;color:var(--muted);margin-bottom:14px;}
+
+/* ── BOTTOM TAB ── */
+.tabs{
+  display:flex;
+  background:rgba(13,13,24,.95);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border-top:1px solid var(--border);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  flex-shrink:0;
+}
+.tab{
+  flex:1;display:flex;flex-direction:column;align-items:center;
+  padding:9px 0 8px;cursor:pointer;gap:3px;transition:all .15s;
+}
+.tab-icon{font-size:21px;}
+.tab-lbl{font-size:10px;font-weight:600;color:var(--muted);}
+.tab.active .tab-lbl{color:var(--accent-light);}
+
+/* ── PAGES ── */
+.page{display:none;}
+.page.active{display:block;}
+
+/* ── HISTORY ── */
+.history-item{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-sm);padding:14px 16px;
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:8px;
+}
+.hi-left{}
+.hi-month{font-size:15px;font-weight:800;}
+.hi-detail{font-size:11px;color:var(--muted);margin-top:2px;}
+.hi-amt{font-size:21px;font-weight:900;}
+.hi-amt.pos{color:var(--green);}
+.hi-amt.neg{color:var(--red);}
+.empty-state{text-align:center;padding:50px 20px;color:var(--muted);font-size:13px;line-height:1.8;}
+.empty-icon{font-size:44px;margin-bottom:12px;}
+
+/* ── RULES PAGE ── */
+.rules-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r);padding:16px;margin-bottom:14px;
+}
+.rule-row{
+  display:flex;gap:12px;padding:10px 0;
+  border-bottom:1px solid var(--border);
+}
+.rule-row:last-child{border-bottom:none;padding-bottom:0;}
+.rule-icon{font-size:19px;flex-shrink:0;width:30px;text-align:center;padding-top:1px;}
+.rule-body{font-size:13px;line-height:1.55;color:var(--muted);}
+.rule-body strong{color:var(--text);}
+.rule-body .amt{font-weight:800;color:var(--accent-light);}
+
+/* ── MODAL ── */
+.overlay{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,.72);z-index:500;
+  align-items:flex-end;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+.overlay.open{display:flex;}
+.sheet{
+  background:#17172c;
+  border-radius:26px 26px 0 0;
+  border:1px solid var(--border);
+  width:100%;max-height:82vh;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:0 18px calc(env(safe-area-inset-bottom,16px) + 18px);
+  animation:up .28s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes up{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.handle{width:38px;height:4px;background:var(--border);border-radius:2px;margin:14px auto 16px;}
+.sheet-title{font-size:18px;font-weight:800;margin-bottom:2px;}
+.sheet-sub{font-size:12px;color:var(--muted);margin-bottom:18px;}
+.field-label{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;}
+.pills{display:flex;gap:8px;margin-bottom:18px;}
+.pill{
+  flex:1;padding:13px 6px;border-radius:14px;
+  border:2px solid var(--border);background:var(--surface);
+  color:var(--muted);font-size:13px;font-weight:700;
+  text-align:center;cursor:pointer;transition:all .15s;line-height:1.3;
+}
+.pill:active{transform:scale(.93);}
+.pill.sel-present{border-color:var(--green);background:rgba(16,185,129,.15);color:var(--green);}
+.pill.sel-absent{border-color:var(--red);background:rgba(239,68,68,.15);color:var(--red);}
+.pill.sel-sick{border-color:var(--blue);background:rgba(96,165,250,.15);color:var(--blue);}
+.toggle-row{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.toggle{
+  width:46px;height:27px;background:var(--border);
+  border-radius:14px;position:relative;cursor:pointer;
+  transition:background .2s;flex-shrink:0;
+}
+.toggle.on{background:var(--gold);}
+.toggle-thumb{
+  position:absolute;top:3px;left:3px;
+  width:21px;height:21px;background:white;
+  border-radius:50%;transition:transform .2s;
+  box-shadow:0 1px 4px rgba(0,0,0,.3);
+}
+.toggle.on .toggle-thumb{transform:translateX(19px);}
+.toggle-label{font-size:14px;font-weight:700;}
+.bonus-chip{
+  margin-left:auto;font-size:11px;
+  background:rgba(245,158,11,.15);color:var(--gold);
+  border:1px solid rgba(245,158,11,.3);border-radius:20px;
+  padding:3px 9px;
+}
+.note-box{
+  background:var(--surface);border:1.5px solid var(--border);
+  border-radius:var(--r-sm);padding:12px;margin-bottom:18px;display:none;
+}
+.note-box textarea{
+  width:100%;background:none;border:none;color:var(--text);
+  font-family:inherit;font-size:14px;line-height:1.5;
+  resize:none;outline:none;min-height:72px;
+}
+.note-box textarea::placeholder{color:var(--muted);}
+.btn-save{
+  width:100%;background:var(--accent);color:white;border:none;
+  border-radius:var(--r-sm);padding:16px;font-size:16px;font-weight:800;
+  cursor:pointer;margin-bottom:10px;transition:all .15s;
+}
+.btn-save:active{background:#4f46e5;transform:scale(.97);}
+.btn-cancel{
+  width:100%;background:var(--surface);color:var(--muted);
+  border:1px solid var(--border);border-radius:var(--r-sm);
+  padding:14px;font-size:15px;font-weight:600;cursor:pointer;
+}
+.school-day-toggle{
+  display:flex;align-items:center;gap:10px;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-sm);padding:12px 14px;margin-bottom:18px;
+  cursor:pointer;
+}
+.sdt-label{font-size:14px;font-weight:600;flex:1;}
+.sdt-badge{font-size:11px;padding:3px 9px;border-radius:20px;font-weight:700;}
+.sdt-badge.school{background:rgba(99,102,241,.2);color:var(--accent-light);}
+.sdt-badge.no{background:rgba(107,107,153,.15);color:var(--muted);}
+
+/* ── TOAST ── */
+.toast{
+  position:fixed;top:calc(env(safe-area-inset-top,44px) + 72px);
+  left:50%;transform:translateX(-50%) translateY(-10px);
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:22px;padding:10px 20px;font-size:14px;font-weight:700;
+  z-index:600;opacity:0;transition:all .25s;white-space:nowrap;pointer-events:none;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+
+<!-- INSTALL BANNER (Safari only) -->
+<div id="installBanner">
+  <div class="ib-icon">📲</div>
+  <div class="ib-text">
+    <strong>ホーム画面に追加</strong>
+    <span>Safari の 共有ボタン → "ホーム画面に追加"</span>
+  </div>
+  <button class="ib-close" onclick="document.getElementById('installBanner').classList.remove('show');localStorage.setItem('bannerDismissed','1')">×</button>
+</div>
+
+<!-- NAV -->
+<div class="nav">
+  <div class="nav-title">📚 お小遣い帳</div>
+  <div class="nav-controls">
+    <button class="nav-btn" onclick="changeMonth(-1)">‹</button>
+    <span id="navLabel"></span>
+    <button class="nav-btn" onclick="changeMonth(1)">›</button>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<!-- ══ PAGE: TRACKER ══ -->
+<div class="page active" id="page-tracker">
+<div class="scroll" id="scroll-tracker">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-label">来月のお小遣い（見込み額）</div>
+    <div class="hero-row">
+      <div class="hero-amount" id="heroAmt"><span class="prefix">¥</span><span id="heroNum">0</span></div>
+      <div class="hero-payout">
+        <div class="hero-payout-label">支給予定日</div>
+        <div class="hero-payout-date" id="payDate">—</div>
+      </div>
+    </div>
+    <div class="breakdown">
+      <div class="bd-item"><div class="bd-val g" id="bdBase">¥0</div><div class="bd-lbl">基本</div></div>
+      <div class="bd-divider"></div>
+      <div class="bd-item"><div class="bd-val r" id="bdPenalty">¥0</div><div class="bd-lbl">ペナルティ</div></div>
+      <div class="bd-divider"></div>
+      <div class="bd-item"><div class="bd-val gold" id="bdBonus">¥0</div><div class="bd-lbl">ボーナス</div></div>
+    </div>
+    <div class="cap-tag" id="capTag">⚠️ 上限 ¥5,000 を適用中</div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat"><div class="stat-n g" id="sPresent">0</div><div class="stat-l">出席</div></div>
+    <div class="stat"><div class="stat-n r" id="sAbsent">0</div><div class="stat-l">欠席</div></div>
+    <div class="stat"><div class="stat-n b" id="sSick">0</div><div class="stat-l">病欠</div></div>
+    <div class="stat"><div class="stat-n gold" id="sNotes">0</div><div class="stat-l">メモ📝</div></div>
+  </div>
+
+  <!-- Calendar -->
+  <div class="sec-label">授業カレンダー</div>
+  <div class="cal-card">
+    <div class="cal-dow">
+      <div class="cal-dow-cell sun">日</div>
+      <div class="cal-dow-cell">月</div><div class="cal-dow-cell">火</div>
+      <div class="cal-dow-cell">水</div><div class="cal-dow-cell">木</div>
+      <div class="cal-dow-cell">金</div>
+      <div class="cal-dow-cell sat">土</div>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+  </div>
+  <div class="legend">
+    <span>🟢 出席</span><span>🔴 欠席</span><span>🔵 病欠</span><span>🟡 メモ有</span>
+  </div>
+
+</div><!-- /scroll -->
+</div>
+
+<!-- ══ PAGE: HISTORY ══ -->
+<div class="page" id="page-history">
+<div class="scroll" id="scroll-history">
+  <div class="sec-label">支払い履歴</div>
+  <div id="historyList"></div>
+</div>
+</div>
+
+<!-- ══ PAGE: RULES ══ -->
+<div class="page" id="page-rules">
+<div class="scroll" id="scroll-rules">
+  <div class="sec-label">おこづかいルール</div>
+  <div class="rules-card">
+    <div class="rule-row"><div class="rule-icon">📅</div><div class="rule-body"><strong>支給日</strong><br>毎月分は翌月1日にまとめて支給します。<br>（例：7月分 → 8月1日支給）</div></div>
+    <div class="rule-row"><div class="rule-icon">💴</div><div class="rule-body"><strong>基本支給額</strong><br>毎月の基本は <span class="amt">¥1,000</span> です。</div></div>
+    <div class="rule-row"><div class="rule-icon">❌</div><div class="rule-body"><strong>欠席ペナルティ</strong><br>病欠以外の欠席は <span class="amt">−¥100 / 回</span>。<br>11回欠席すると翌月は <span class="amt">−¥100</span> になります。</div></div>
+    <div class="rule-row"><div class="rule-icon">🏥</div><div class="rule-body"><strong>病欠（医師診断あり）</strong><br>病院受診が必要な病気での欠席はペナルティなし。</div></div>
+    <div class="rule-row"><div class="rule-icon">📝</div><div class="rule-body"><strong>学習メモボーナス</strong><br>授業内容を当日または翌日中にA4用紙1枚にまとめると <span class="amt">+¥100 / 回</span>。<br>月15回全提出で最大 <span class="amt">+¥1,500</span>！</div></div>
+    <div class="rule-row"><div class="rule-icon">⭐</div><div class="rule-body"><strong>皆勤ボーナス</strong><br>その月の欠席ゼロで <span class="amt">+¥500</span>（病欠は除く）。</div></div>
+    <div class="rule-row"><div class="rule-icon">🎯</div><div class="rule-body"><strong>月額上限</strong><br>すべて合計して上限は <span class="amt">¥5,000 / 月</span>（次回見直しまで）。</div></div>
+    <div class="rule-row"><div class="rule-icon">🗓️</div><div class="rule-body"><strong>開始</strong><br>2026年7月から適用。</div></div>
+  </div>
+  <div class="sec-label">計算例</div>
+  <div class="rules-card">
+    <div class="rule-row"><div class="rule-icon">①</div><div class="rule-body"><strong>15回通塾・全出席・メモ15回・皆勤</strong><br>¥1,000 ＋ ¥1,500 ＋ ¥500 ＝ <span class="amt">¥3,000</span></div></div>
+    <div class="rule-row"><div class="rule-icon">②</div><div class="rule-body"><strong>欠席3回・メモ12回</strong><br>¥1,000 − ¥300 ＋ ¥1,200 ＝ <span class="amt">¥1,900</span></div></div>
+    <div class="rule-row"><div class="rule-icon">③</div><div class="rule-body"><strong>欠席11回・メモ0回</strong><br>¥1,000 − ¥1,100 ＝ <span class="amt">−¥100</span>（翌月から差し引き）</div></div>
+  </div>
+  <div style="height:8px;"></div>
+</div>
+</div>
+
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab active" id="tab-tracker" onclick="switchTab('tracker')">
+    <div class="tab-icon">📅</div><div class="tab-lbl">記録</div>
+  </div>
+  <div class="tab" id="tab-history" onclick="switchTab('history')">
+    <div class="tab-icon">💰</div><div class="tab-lbl">履歴</div>
+  </div>
+  <div class="tab" id="tab-rules" onclick="switchTab('rules')">
+    <div class="tab-icon">📋</div><div class="tab-lbl">ルール</div>
+  </div>
+</div>
+
+<!-- DAY SHEET MODAL -->
+<div class="overlay" id="overlay" onclick="outsideClose(event)">
+<div class="sheet" id="sheet">
+  <div class="handle"></div>
+  <div class="sheet-title" id="sheetTitle"></div>
+  <div class="sheet-sub" id="sheetSub"></div>
+
+  <!-- School day toggle -->
+  <div class="school-day-toggle" id="schoolDayToggle" onclick="toggleSchoolDay()">
+    <span style="font-size:20px">📚</span>
+    <span class="sdt-label">この日は塾がある</span>
+    <span class="sdt-badge" id="sdtBadge"></span>
+  </div>
+
+  <div id="statusSection">
+    <div class="field-label">出席状況</div>
+    <div class="pills">
+      <div class="pill" id="pillP" onclick="setStatus('present')">✅<br>出席</div>
+      <div class="pill" id="pillA" onclick="setStatus('absent')">❌<br>欠席</div>
+      <div class="pill" id="pillS" onclick="setStatus('sick')">🏥<br>病欠</div>
+    </div>
+
+    <div class="field-label">学習メモ</div>
+    <div class="toggle-row">
+      <div class="toggle" id="noteToggle" onclick="toggleNote()"><div class="toggle-thumb"></div></div>
+      <div class="toggle-label">メモ記入あり</div>
+      <div class="bonus-chip">+¥100</div>
+    </div>
+    <div class="note-box" id="noteBox">
+      <textarea id="noteText" placeholder="今日学んだことを書こう！（任意）" rows="3"></textarea>
+    </div>
+  </div>
+
+  <button class="btn-save" onclick="saveDay()">保存する</button>
+  <button class="btn-cancel" onclick="closeSheet()">キャンセル</button>
+</div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════
+const TODAY = new Date();
+const T = { y: TODAY.getFullYear(), m: TODAY.getMonth(), d: TODAY.getDate() };
+const START = { y: 2026, m: 6 }; // July 2026
+
+let curY = T.y, curM = T.m;
+// Clamp to start
+if (curY < START.y || (curY === START.y && curM < START.m)) { curY = START.y; curM = START.m; }
+
+let db = {};       // "YYYY-MM-DD" → { isSchool, status, hasNote, noteText }
+let editing = null, tempSchool = false, tempStatus = null, tempNote = false;
+
+// ═══════════════════════════════════════════════════════
+// STORAGE
+// ═══════════════════════════════════════════════════════
+function loadDb() {
+  try { db = JSON.parse(localStorage.getItem('ok_v2') || '{}'); } catch(e){ db={}; }
+}
+function saveDb() {
+  localStorage.setItem('ok_v2', JSON.stringify(db));
+}
+function key(y,m,d){ return y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'); }
+function get(y,m,d){ return db[key(y,m,d)] || { isSchool:false, status:null, hasNote:false, noteText:'' }; }
+
+// ═══════════════════════════════════════════════════════
+// CALC
+// ═══════════════════════════════════════════════════════
+function calc(y, m) {
+  const days = new Date(y, m+1, 0).getDate();
+  let school=0, present=0, absent=0, sick=0, notes=0;
+  for (let d=1; d<=days; d++) {
+    const dd = get(y,m,d);
+    if (!dd.isSchool) continue;
+    school++;
+    if (dd.status==='present') { present++; if(dd.hasNote) notes++; }
+    else if (dd.status==='absent') absent++;
+    else if (dd.status==='sick') sick++;
+  }
+  const base = 1000;
+  const penalty = absent * 100;
+  const noteBonus = notes * 100;
+  const perfect = absent===0 && school>0 ? 500 : 0;
+  let total = base - penalty + noteBonus + perfect;
+  const capped = total > 5000;
+  if (capped) total = 5000;
+  return { total, base, penalty, noteBonus, perfect, capped, school, present, absent, sick, notes };
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════════════════
+const MONTHS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+const DOWS   = ['日','月','火','水','木','金','土'];
+
+function render() {
+  document.getElementById('navLabel').textContent = curY+'年'+MONTHS[curM];
+  renderHero();
+  renderCalendar();
+}
+
+function renderHero() {
+  const c = calc(curY, curM);
+  const el = document.getElementById('heroAmt');
+  const num = document.getElementById('heroNum');
+  if (c.total < 0) {
+    el.className='hero-amount neg';
+    el.innerHTML='<span class="prefix">−¥</span><span>'+Math.abs(c.total).toLocaleString()+'</span>';
+  } else {
+    el.className='hero-amount';
+    el.innerHTML='<span class="prefix">¥</span><span>'+c.total.toLocaleString()+'</span>';
+  }
+  const pM = curM===11?0:curM+1, pY = curM===11?curY+1:curY;
+  document.getElementById('payDate').textContent = pY+'年'+MONTHS[pM]+'1日';
+  document.getElementById('bdBase').textContent = '¥'+c.base;
+  document.getElementById('bdPenalty').textContent = c.penalty>0?'−¥'+c.penalty:'¥0';
+  document.getElementById('bdBonus').textContent = '+'+'¥'+(c.noteBonus+c.perfect);
+  document.getElementById('capTag').className = 'cap-tag'+(c.capped?' show':'');
+  document.getElementById('sPresent').textContent = c.present;
+  document.getElementById('sAbsent').textContent = c.absent;
+  document.getElementById('sSick').textContent = c.sick;
+  document.getElementById('sNotes').textContent = c.notes;
+}
+
+function renderCalendar() {
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML = '';
+  const days = new Date(curY, curM+1, 0).getDate();
+  const first = new Date(curY, curM, 1).getDay();
+  for (let i=0; i<first; i++) {
+    const e=document.createElement('div'); e.className='cal-cell empty'; grid.appendChild(e);
+  }
+  for (let d=1; d<=days; d++) {
+    const dd = get(curY, curM, d);
+    const dow = new Date(curY, curM, d).getDay();
+    const future = isFuture(curY,curM,d);
+    const todayCell = curY===T.y && curM===T.m && d===T.d;
+    let cls='cal-cell';
+    if (!dd.isSchool) cls+=' no-school'; else {
+      cls+=' school';
+      if(dow===0) cls+=' sun'; else if(dow===6) cls+=' sat';
+      if(dd.status==='present') cls+=' present';
+      else if(dd.status==='absent') cls+=' absent';
+      else if(dd.status==='sick') cls+=' sick';
+    }
+    if(future) cls+=' future';
+    if(todayCell) cls+=' today';
+    const cell = document.createElement('div');
+    cell.className=cls;
+    cell.innerHTML='<span>'+d+'</span>'+(dd.isSchool&&dd.hasNote?'<div class="note-dot"></div>':'');
+    if(!future) cell.onclick=()=>openSheet(curY,curM,d);
+    grid.appendChild(cell);
+  }
+}
+
+function renderHistory() {
+  const list = document.getElementById('historyList');
+  const items=[];
+  let y=START.y, m=START.m;
+  while(y<T.y||(y===T.y&&m<T.m)){
+    items.unshift({y,m,c:calc(y,m)});
+    m++; if(m>11){m=0;y++;}
+  }
+  if(!items.length){
+    list.innerHTML='<div class="empty-state"><div class="empty-icon">📋</div>2026年8月から履歴が表示されます。<br>毎月記録を続けましょう！</div>';
+    return;
+  }
+  list.innerHTML = items.map(({y,m,c})=>{
+    const pM=m===11?0:m+1, pY=m===11?y+1:y;
+    const amtCls=c.total<0?'neg':'pos';
+    const amtStr=c.total<0?'−¥'+Math.abs(c.total):'¥'+c.total;
+    return '<div class="history-item"><div class="hi-left"><div class="hi-month">'+y+'年'+MONTHS[m]+'</div>'
+      +'<div class="hi-detail">'+pY+'年'+MONTHS[pM]+'1日支給・出席'+c.present+'日／欠席'+c.absent+'日</div></div>'
+      +'<div class="hi-amt '+amtCls+'">'+amtStr+'</div></div>';
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+// SHEET MODAL
+// ═══════════════════════════════════════════════════════
+function isFuture(y,m,d){
+  if(y>T.y) return true;
+  if(y===T.y&&m>T.m) return true;
+  if(y===T.y&&m===T.m&&d>T.d) return true;
+  return false;
+}
+
+function openSheet(y,m,d){
+  editing={y,m,d};
+  const dd=get(y,m,d);
+  tempSchool=dd.isSchool; tempStatus=dd.status; tempNote=dd.hasNote;
+  const dows=['日','月','火','水','木','金','土'];
+  const dow=dows[new Date(y,m,d).getDay()];
+  document.getElementById('sheetTitle').textContent = y+'年'+MONTHS[m]+d+'日（'+dow+'）';
+  document.getElementById('sheetSub').textContent = isFuture(y,m,d)?'未来の日付':'タップして記録を入力';
+  document.getElementById('noteText').value=dd.noteText||'';
+  updateSchoolBadge();
+  updatePills();
+  updateNoteToggle();
+  document.getElementById('overlay').classList.add('open');
+}
+function closeSheet(){ document.getElementById('overlay').classList.remove('open'); editing=null; }
+function outsideClose(e){ if(e.target===document.getElementById('overlay')) closeSheet(); }
+
+function toggleSchoolDay(){
+  tempSchool=!tempSchool;
+  if(!tempSchool){tempStatus=null;tempNote=false;}
+  updateSchoolBadge();updatePills();updateNoteToggle();
+}
+function updateSchoolBadge(){
+  const b=document.getElementById('sdtBadge');
+  b.textContent=tempSchool?'塾あり':'塾なし';
+  b.className='sdt-badge'+(tempSchool?' school':' no');
+  document.getElementById('statusSection').style.display=tempSchool?'block':'none';
+}
+function setStatus(s){ tempStatus=s; updatePills(); }
+function updatePills(){
+  ['P','A','S'].forEach((l,i)=>{
+    const s=['present','absent','sick'][i];
+    document.getElementById('pill'+l).className='pill'+(tempStatus===s?' sel-'+s:'');
+  });
+}
+function toggleNote(){ tempNote=!tempNote; updateNoteToggle(); }
+function updateNoteToggle(){
+  const t=document.getElementById('noteToggle');
+  t.className='toggle'+(tempNote?' on':'');
+  document.getElementById('noteBox').style.display=tempNote?'block':'none';
+}
+
+function saveDay(){
+  if(!editing) return;
+  const {y,m,d}=editing;
+  const k=key(y,m,d);
+  db[k]={ isSchool:tempSchool, status:tempStatus, hasNote:tempNote, noteText:document.getElementById('noteText').value };
+  saveDb(); closeSheet(); render(); toast('保存しました ✓');
+}
+
+// ═══════════════════════════════════════════════════════
+// TABS & NAV
+// ═══════════════════════════════════════════════════════
+function switchTab(t){
+  ['tracker','history','rules'].forEach(p=>{
+    document.getElementById('page-'+p).classList.toggle('active',p===t);
+    document.getElementById('tab-'+p).classList.toggle('active',p===t);
+  });
+  if(t==='history') renderHistory();
+}
+function changeMonth(dir){
+  curM+=dir;
+  if(curM>11){curM=0;curY++;}
+  if(curM<0){curM=11;curY--;}
+  if(curY<START.y||(curY===START.y&&curM<START.m)){curY=START.y;curM=START.m;}
+  render();
+}
+
+// ═══════════════════════════════════════════════════════
+// TOAST
+// ═══════════════════════════════════════════════════════
+let toastTimer;
+function toast(msg){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove('show'),2000);
+}
+
+// ═══════════════════════════════════════════════════════
+// INSTALL BANNER (Safari / iOS detection)
+// ═══════════════════════════════════════════════════════
+function checkInstallBanner(){
+  const isSafari = /safari/i.test(navigator.userAgent) && !/chrome/i.test(navigator.userAgent) && !/crios/i.test(navigator.userAgent);
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = window.navigator.standalone;
+  const dismissed = localStorage.getItem('bannerDismissed');
+  if(isIOS && isSafari && !isStandalone && !dismissed){
+    document.getElementById('installBanner').classList.add('show');
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════
+loadDb();
+render();
+checkInstallBanner();
+</script>
+</body>
+</html>
